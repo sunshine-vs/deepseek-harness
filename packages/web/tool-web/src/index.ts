@@ -134,7 +134,7 @@ export function apply(ctx: Context, config: Config): void {
       // `ToolExecutionInput.arguments` is `unknown` at the seam; narrow it here so a
       // malformed argument object can never break the approval prompt itself.
       const args: { url?: unknown; queries?: unknown } = typeof exec.arguments === 'object' && exec.arguments !== null
-        ? exec.arguments as { url?: unknown; queries?: unknown }
+        ? exec.arguments
         : {}
       const target = exec.name === 'web_fetch'
         ? typeof args.url === 'string' ? args.url : ''

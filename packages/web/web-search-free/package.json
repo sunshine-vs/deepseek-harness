@@ -1,0 +1,51 @@
+{
+  "name": "@deepseek-ai/dsh-web-search-free",
+  "description": "Keyless DuckDuckGo and Bing web search providers for the dsh-web capability seam.",
+  "version": "0.1.0-rc.1",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sunshine-vs/deepseek-harness.git",
+    "directory": "packages/web/web-search-free"
+  },
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    },
+    "./bing": {
+      "types": "./lib/bing.d.ts",
+      "import": "./lib/bing.js"
+    },
+    "./duckduckgo": {
+      "types": "./lib/duckduckgo.d.ts",
+      "import": "./lib/duckduckgo.js"
+    },
+    "./html": {
+      "types": "./lib/html.d.ts",
+      "import": "./lib/html.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-timeout": "workspace:*",
+    "@deepseek-ai/dsh-web": "workspace:*"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "workspace:~"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-timeout": "workspace:*",
+    "@deepseek-ai/dsh-web": "workspace:*"
+  }
+}

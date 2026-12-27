@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/web/web-search-free/README.md
+/:
+  en: f266f47bcbe8dd5e
+  zh: 02ead03688be401a
+/web-search-free-keyless-duckduckgo-and-bing-search-providers:
+  en: 6b4b929e2bdb411a
+  zh: 646394d8f5db95cb
+/web-search-free-keyless-duckduckgo-and-bing-search-providers/summary:
+  en: d581b9dc9f2f7c23
+  zh: 49d23bb8ae6dd37e
+/web-search-free-keyless-duckduckgo-and-bing-search-providers/table-of-contents:
+  en: 76e7041e57993ba6
+  zh: 7675a5608a7441d8
+/web-search-free-keyless-duckduckgo-and-bing-search-providers/configuration:
+  en: 8ca4fd3c309e0031
+  zh: e1b75bd9aa19b05f
+/web-search-free-keyless-duckduckgo-and-bing-search-providers/model-experience:
+  en: 52c4e91f29e3b245
+  zh: 65df9bb7a155ddf2
+/web-search-free-keyless-duckduckgo-and-bing-search-providers/model-experience/kv-cache-effect:
+  en: 40294c1c31b74824
+  zh: aed5e90e957c3493
+/web-search-free-keyless-duckduckgo-and-bing-search-providers/known-limitations-and-deferred-work:
+  en: 580dbd88be4b37b2
+  zh: 5406b33b21432489
+/web-search-free-keyless-duckduckgo-and-bing-search-providers/known-limitations-and-deferred-work/dev-note:
+  en: 7915d7c09670840d
+  zh: 01924c52ac9e7acc
