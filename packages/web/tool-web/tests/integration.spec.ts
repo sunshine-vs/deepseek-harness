@@ -62,6 +62,9 @@ beforeEach(async () => {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
+  // tool-web gates each external-API call behind an approval request by default;
+  // grant every ask so these tests exercise the real backend path.
+  ctx.provide('approval', { request: () => Promise.resolve('allowed-once') })
   await ctx.plugin(WebRuntime, {
     searchProvider: WebDeepSeekApi.DEEPSEEK_SEARCH_API_PROVIDER_ID,
     fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID,
@@ -177,6 +180,9 @@ describe('tool-call timeout returns TOOL_TIMEOUT (deadline wins over a slow fetc
     await tctx.plugin(ToolRuntime)
     await tctx.plugin(NativeToolRegistry)
     await tctx.plugin(AgentRegistry)
+    // tool-web gates each external-API call behind an approval request by default;
+    // grant every ask so this test exercises the real timeout path.
+    tctx.provide('approval', { request: () => Promise.resolve('allowed-once') })
     await tctx.plugin(WebRuntime, { fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID })
     // Provider backstop well ABOVE the tool-call budget, so the policy wins.
     await tctx.plugin(WebFetchLocal, { timeoutMs: 30_000 })

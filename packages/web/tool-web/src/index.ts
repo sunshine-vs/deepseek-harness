@@ -11,6 +11,8 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import type {} from '@deepseek-ai/dsh-tools'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-web'
 import { applyWebSearchTool, WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, WEB_SEARCH_SUMMARY_MAX_CHARS } from './search.ts'
@@ -55,6 +57,9 @@ export interface Config {
   searchTimeoutMs?: number
   /** Cap on source characters converted and complete `web_fetch` output characters. Defaults to 200000. */
   fetchMaxOutputChars?: number
+  /** Ask the user to confirm each `web_search`/`web_fetch` call before it dispatches, so an
+   *  external API call (and its token cost) happens only with explicit permission. Defaults to true. */
+  requireApproval?: boolean
 }
 
 export const Config: z<Config> = z.object({
@@ -66,10 +71,23 @@ export const Config: z<Config> = z.object({
   fetchTimeoutMs: z.number().default(DEFAULT_WEB_TOOL_TIMEOUT_MS),
   searchTimeoutMs: z.number().default(DEFAULT_WEB_TOOL_TIMEOUT_MS),
   fetchMaxOutputChars: z.number().default(DEFAULT_FETCH_MAX_OUTPUT_CHARS),
+  requireApproval: z.boolean().default(true),
 })
 
 /** Complete config after schemastery applies every field default. */
 type ResolvedConfig = Required<Config>
+
+/**
+ * Whether one pre-execute execution is an external-API call the approval gate must
+ * intercept. An execution without a calling Agent has no one to route an approval
+ * request through, so the gate lets it pass and the tool body's canonical
+ * `TOOL_CONTEXT_UNAVAILABLE` error reports it instead.
+ * @param exec - the execution the pipeline is about to dispatch.
+ * @returns true when the call carries the Agent an approval request needs.
+ */
+function isGatedCall(exec: ToolExecution): boolean {
+  return exec.agent !== undefined
+}
 
 /** Configured count, timeout, and character caps must be positive integers. */
 function assertPositiveInteger(name: string, value: number): void {
@@ -105,4 +123,31 @@ export function apply(ctx: Context, config: Config): void {
     )
   }
   if (resolved.fetch) fetchTools = applyWebFetchTool(ctx, resolved.fetchTimeoutMs, resolved.fetchMaxOutputChars)
+  if (resolved.requireApproval) {
+    // Gate every external-API tool call behind an explicit user confirmation: the
+    // `tools/pre-execute` waterfall turns `ask` into an approval request, and only an
+    // `allowed-once` outcome lets the call dispatch, so a rejected or unavailable
+    // approval never spends the external API call or its tokens.
+    ctx.on('tools/pre-execute', async (exec, next) => {
+      if (exec.name !== 'web_search' && exec.name !== 'web_fetch') return next()
+      if (!isGatedCall(exec)) return next()
+      // `ToolExecutionInput.arguments` is `unknown` at the seam; narrow it here so a
+      // malformed argument object can never break the approval prompt itself.
+      const args: { url?: unknown; queries?: unknown } = typeof exec.arguments === 'object' && exec.arguments !== null
+        ? exec.arguments as { url?: unknown; queries?: unknown }
+        : {}
+      const target = exec.name === 'web_fetch'
+        ? typeof args.url === 'string' ? args.url : ''
+        : Array.isArray(args.queries) ? (args.queries as readonly unknown[]).join('; ') : ''
+      const detail = target === '' ? '' : ` (${target})`
+      return {
+        kind: 'ask',
+        reason: `web tool "${exec.name}" calls an external API${detail}; approval required before dispatch`,
+        displayReason: {
+          en: `Allow ${exec.name} to call the external API${detail}? This may incur token costs.`,
+          zh: `允许 ${exec.name} 调用外部 API${detail} 吗？可能产生 token 费用。`,
+        },
+      }
+    })
+  }
 }

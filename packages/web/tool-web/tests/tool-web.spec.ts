@@ -14,6 +14,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionInput, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import type { WebFetchProvider, WebSearchProvider, WebSearchResult } from '@deepseek-ai/dsh-web'
@@ -109,7 +110,9 @@ async function mountTools(opts: {
   fetchProvider?: WebFetchProvider
   /** Provider route of the agent's latest model request. */
   route?: string
-} = {}): Promise<{ ctx: Context; agent: Agent; fiber: Awaited<ReturnType<Context['plugin']>>; call: (name: string, args: unknown) => Promise<ToolExecutionResult> }> {
+  /** The outcome the approval stub answers with; defaults to `allowed-once`. */
+  approvalOutcome?: ApprovalOutcome
+} = {}): Promise<{ ctx: Context; agent: Agent; fiber: Awaited<ReturnType<Context['plugin']>>; call: (name: string, args: unknown) => Promise<ToolExecutionResult>; asked: unknown[] }> {
   const ctx = new Context()
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
@@ -117,6 +120,11 @@ async function mountTools(opts: {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
+  // tool-web gates each external-API call behind an approval request by default;
+  // these fixtures are not approval stacks, so answer every ask (mirrors the
+  // registry-composition and tools spec stubs) and record what was asked.
+  const asked: unknown[] = []
+  ctx.provide('approval', { request: (req: unknown) => { asked.push(req); return Promise.resolve(opts.approvalOutcome ?? 'allowed-once') } })
   await ctx.plugin(WebRuntime, opts.webConfig ?? {})
   if (opts.search) ctx.web.registerSearchProvider(opts.search)
   if (opts.fetchProvider) ctx.web.registerFetchProvider(opts.fetchProvider)
@@ -126,7 +134,7 @@ async function mountTools(opts: {
   await announce(ctx, agent)
   let counter = 0
   const call = (name: string, args: unknown) => executeInStep(ctx, agent, { signal: testToolSignal, callId: brandString<ToolCallId>(`call-${++counter}`), name, arguments: args })
-  return { ctx, agent, fiber, call }
+  return { ctx, agent, fiber, call, asked }
 }
 
 describe('search formatting', () => {
@@ -1291,6 +1299,9 @@ describe('web tools offered by route readiness', () => {
     const ctx = new Context()
     mounted.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
+    // tool-web gates each external-API call behind an approval request by default;
+    // these fixtures are not approval stacks, so grant every ask.
+    ctx.provide('approval', { request: () => Promise.resolve('allowed-once') })
     await ctx.plugin(WebRuntime, {
       ...setup.searchProvider === undefined ? {} : { searchProvider: setup.searchProvider },
       ...setup.fetchProvider === undefined ? {} : { fetchProvider: setup.fetchProvider },
@@ -1471,6 +1482,9 @@ describe('web tools offered by route readiness', () => {
     const ctx = new Context()
     mounted.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
+    // tool-web gates each external-API call behind an approval request by default;
+    // these fixtures are not approval stacks, so grant every ask.
+    ctx.provide('approval', { request: () => Promise.resolve('allowed-once') })
     await ctx.plugin(WebRuntime, {})
     ctx.web.registerSearchProvider(provider)
     const fiber = await ctx.plugin(ToolWeb, { fetch: false })
@@ -1621,6 +1635,84 @@ describe('web tools offered by route readiness', () => {
     }
     expect(searched).toEqual([])
     expect(fetched).toEqual([])
+  })
+})
+
+describe('external-API calls require user confirmation', () => {
+  const searchResult: WebSearchResult = { content: 'answer', truncated: false, sources: [{ url: 'https://a.test', title: 'A' }] }
+
+  it('asks before dispatching web_search and forwards the target and cost warning', async () => {
+    const { fiber, call, asked } = await mountTools({
+      webConfig: { searchProvider: 'stub-search' },
+      search: searchProvider(searchResult),
+    })
+    const out = await call('web_search', { queries: ['q1', 'q2'] })
+    expect(out.isError).toBe(false)
+    expect(asked).toHaveLength(1)
+    const req = asked[0] as { toolName: string; reason: string; displayReason: { en: string; zh: string } }
+    expect(req.toolName).toBe('web_search')
+    expect(req.reason).toContain('q1; q2')
+    expect(req.displayReason.en).toContain('token costs')
+    expect(req.displayReason.zh).toContain('token')
+    await fiber.dispose()
+  })
+
+  it('denies web_fetch with APPROVAL_REJECTED when the user rejects, and the provider never runs', async () => {
+    const fetched: string[] = []
+    const provider: WebFetchProvider = {
+      id: 'stub-fetch',
+      available: () => available,
+      fetch: (request) => {
+        fetched.push(request.url)
+        return Promise.resolve({ url: request.url, statusCode: 200, body: { kind: 'text' as const, content: 'ok' }, truncated: false })
+      },
+    }
+    const { ctx, fiber } = await mountTools({
+      webConfig: { fetchProvider: 'stub-fetch' },
+      fetchProvider: provider,
+      approvalOutcome: 'rejected',
+    })
+    const out = await executeInStep(ctx, agentOnRoute('approval-reject', 'deepseek-account'), {
+      signal: testToolSignal, callId: brandString<ToolCallId>('ask-reject'), name: 'web_fetch', arguments: { url: 'https://a.test' },
+    })
+    expect(out.isError).toBe(true)
+    expect(out.error?.info?.code).toBe('APPROVAL_REJECTED')
+    expect(fetched).toEqual([])
+    await fiber.dispose()
+  })
+
+  it('fails closed with APPROVAL_UNAVAILABLE when no approval seam is mounted', async () => {
+    const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(WebRuntime, { searchProvider: 'stub-search' })
+    ctx.web.registerSearchProvider(searchProvider(searchResult))
+    const fiber = await ctx.plugin(ToolWeb, {})
+    const agent = agentOnRoute('approval-unavailable', 'deepseek-account')
+    await ctx.plugin(Object.assign((inner: Context) => { createScope(inner, agent) }, { inject: ['tools'] }))
+    await announce(ctx, agent)
+    const out = await executeInStep(ctx, agent, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('ask-unavailable'), name: 'web_search', arguments: { queries: ['q'] },
+    })
+    expect(out.isError).toBe(true)
+    expect(out.error?.info?.code).toBe('APPROVAL_UNAVAILABLE')
+    await fiber.dispose()
+  })
+
+  it('dispatches without asking when requireApproval is false', async () => {
+    const { fiber, call, asked } = await mountTools({
+      config: { requireApproval: false },
+      webConfig: { searchProvider: 'stub-search' },
+      search: searchProvider(searchResult),
+    })
+    const out = await call('web_search', { queries: ['q'] })
+    expect(out.isError).toBe(false)
+    expect(asked).toEqual([])
+    await fiber.dispose()
   })
 })
 

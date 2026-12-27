@@ -60,6 +60,9 @@ beforeEach(async () => {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
+  // tool-web gates each external-API call behind an approval request by default;
+  // grant every ask so this showcase exercises the real spill path.
+  ctx.provide('approval', { request: () => Promise.resolve('allowed-once') })
   await ctx.plugin(WebRuntime, { fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID })
   // Provider cap generous so the tool returns a large formatted result; the
   // policy cap is what triggers the spill (the Agent Note's separation of concerns).
