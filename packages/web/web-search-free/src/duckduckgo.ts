@@ -36,6 +36,8 @@ export function parseDuckDuckGoHtml(html: string): WebSearchSource[] {
 export class DuckDuckGoProvider implements WebSearchProvider {
   readonly id = 'duckduckgo'
   readonly title = 'DuckDuckGo'
+  /** DuckDuckGo's HTML endpoint needs no account and charges nothing per search. */
+  readonly cost: NonNullable<WebSearchProvider['cost']> = 'free'
   readonly description: NonNullable<WebSearchProvider['description']> = {
     en: 'Free search through DuckDuckGo. No API key is required.',
     zh: '通过 DuckDuckGo 免费搜索网页，无需 API 密钥。',

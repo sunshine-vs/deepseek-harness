@@ -141,11 +141,13 @@ describe('provider transport', () => {
 })
 
 describe('web-search-free plugin registration', () => {
-  it('registers both providers into ctx.web (HMR-safe)', async () => {
+  it('registers every provider into ctx.web (HMR-safe)', async () => {
     const ctx = new Context()
     await ctx.plugin(WebRuntime, { searchProvider: 'duckduckgo' })
     const fiber = await ctx.plugin(searchFreePlugin, {})
     expect(ctx.web.listProviders().search.map(provider => provider.id)).toEqual(['duckduckgo', 'bing'])
+    expect(ctx.web.listProviders().search.map(provider => provider.cost)).toEqual(['free', 'free'])
+    expect(ctx.web.searchProviderInfo()).toEqual({ id: 'duckduckgo', title: 'DuckDuckGo', cost: 'free' })
     await fiber.dispose()
     expect(ctx.web.listProviders().search).toEqual([])
     await expect(ctx.web.search({ query: 'x' }))

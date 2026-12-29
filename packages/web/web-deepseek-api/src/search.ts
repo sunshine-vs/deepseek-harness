@@ -69,6 +69,8 @@ export function mapSearchResponse(response: unknown): WebSearchResult {
  */
 export class DeepSeekSearchApiProvider implements WebSearchProvider {
   readonly id = DEEPSEEK_SEARCH_API_PROVIDER_ID
+  /** The Search API bills per search through the account or key chosen under Billing. */
+  readonly cost: NonNullable<WebSearchProvider['cost']> = 'charged'
   /** Monotonic start times (ms) of requests inside the current window, oldest first. */
   private readonly starts: number[] = []
   /** Picker description: what this provider suits and what it costs or cannot do. */

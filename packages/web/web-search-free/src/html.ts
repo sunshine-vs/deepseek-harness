@@ -30,7 +30,9 @@ export async function searchHtml(
     url.searchParams.set('q', request.query)
     const response = await fetch(url, {
       method: 'GET',
-      redirect: 'error',
+      // These endpoints are keyless: Bing answers a plain HTML search with a 302 to its
+      // regional host (cn.bing.com), so following redirects is what reaches results.
+      redirect: 'follow',
       headers: { accept: 'text/html', 'user-agent': options.userAgent },
       signal: d.signal,
     })

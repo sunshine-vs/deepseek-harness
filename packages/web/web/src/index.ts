@@ -33,6 +33,7 @@ export type {
   WebProviderInfo,
   WebProviderList,
   WebSearchProvider,
+  WebSearchCost,
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
@@ -210,6 +211,25 @@ export class WebRuntime extends TypertRemoteService {
   }
 
   /**
+   * Name the search provider `search()` would select, so a consumer can tell the user which
+   * engine answers and whether it is free or charged before the call is dispatched. Makes no
+   * network calls. A selection failure answers undefined, because `search()` reports that
+   * failure as a structured `WebError`.
+   * @param llmProvider - the provider route id of the model request, when known.
+   * @returns the selected provider's identity and declared cost, or undefined when selection fails.
+   */
+  searchProviderInfo(llmProvider?: string): WebProviderInfo | undefined {
+    try {
+      const provider = this.selectSearchProvider(llmProvider)
+      return {
+        id: provider.id,
+        ...provider.title === undefined ? {} : { title: provider.title },
+        ...provider.cost === undefined ? {} : { cost: provider.cost },
+      }
+    } catch (_selectionFailure) { return undefined /* The operation surfaces the same failure when called. */ }
+  }
+
+  /**
    * Whether the provider `search()` would select can authenticate a search made for a
    * model request on the `llmProvider` chat route. Asks only that provider's `ready()`;
    * one without `ready()` counts as ready. Makes no network calls. A selection failure
@@ -272,10 +292,12 @@ export class WebRuntime extends TypertRemoteService {
   }
 }
 
-/** Project one provider to its picker entry, omitting an absent title or description. */
+/** Project one provider to its picker entry, omitting an absent title, cost, or description. */
 function providerInfo(provider: WebSearchProvider | WebFetchProvider): WebProviderInfo {
+  const cost = 'cost' in provider ? provider.cost : undefined
   return {
     id: provider.id,
+    ...cost === undefined ? {} : { cost },
     ...provider.title === undefined ? {} : { title: provider.title },
     ...provider.description === undefined ? {} : { description: provider.description },
   }

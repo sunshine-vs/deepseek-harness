@@ -199,6 +199,8 @@ type SearchAuth = Pick<DeepSeekAuthorization, 'kind' | 'headers' | 'reject' | 'r
  */
 export class DeepSeekSearchProvider implements WebSearchProvider {
   readonly id = DEEPSEEK_PROVIDER_ID
+  /** Messages search carries no per-search charge; it spends model tokens instead. */
+  readonly cost: NonNullable<WebSearchProvider['cost']> = 'free'
   /** Picker description: what this provider suits and what it costs or cannot do. */
   readonly description: NonNullable<WebSearchProvider['description']> = {
     en: 'No per-search charge, but every search uses extra model tokens. Requires a DeepSeek account or API key.',

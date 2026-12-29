@@ -529,7 +529,7 @@
       name: '@deepseek-ai/dsh-web'
       config:
         fetchProvider: http
-        searchProvider: duckduckgo
+        searchProvider: bing
 
     - id: web-search-deepseek
       name: '@deepseek-ai/dsh-web-search-deepseek'

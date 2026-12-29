@@ -47,6 +47,13 @@ export interface WebSearchRequest {
 }
 
 /**
+ * What one search through a provider costs the user. A provider states it so a confirmation
+ * prompt can tell the user a free engine from a charged one before the call spends anything; a
+ * provider that declares none leaves the question to its `description`.
+ */
+export type WebSearchCost = 'free' | 'charged'
+
+/**
  * Normalized search outcome. `content` is optional provider-generated answer
  * text or summary (DeepSeek returns none; a provider whose API generates an
  * answer returns it here).
@@ -128,6 +135,12 @@ export interface WebSearchProvider {
   /** Display name of this provider; consumers display `id` when it is omitted. */
   readonly title?: string
   /**
+   * What one search through this provider costs the user, which a confirmation prompt states so the
+   * user can tell a free engine from a charged one. Omitted = the provider declares no cost, and
+   * consumers then name it without a cost claim.
+   */
+  readonly cost?: WebSearchCost
+  /**
    * What a provider picker shows under this provider when it is selected: what the provider
    * is suited for and what it costs or cannot do. Translations are keyed by lowercase language
    * id with a required English entry; consumers show nothing when it is omitted.
@@ -181,6 +194,11 @@ export interface WebProviderInfo {
   readonly id: string
   /** The provider's display name; absent when the provider declares none. */
   readonly title?: string
+  /**
+   * Whether one search through this provider is free or charged, when the provider declares one.
+   * Absent = undeclared; consumers show no cost claim.
+   */
+  readonly cost?: WebSearchCost
   /** The provider's picker description; absent when the provider declares none. */
   readonly description?: LocalizedText
 }

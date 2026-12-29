@@ -11,10 +11,11 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
-import type {} from '@deepseek-ai/dsh-tools'
+import type { } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-web'
+import type { } from '@deepseek-ai/dsh-web'
+import type { WebSearchCost } from '@deepseek-ai/dsh-web'
 import { applyWebSearchTool, WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, WEB_SEARCH_SUMMARY_MAX_CHARS } from './search.ts'
 import { applyWebFetchTool } from './fetch.ts'
 
@@ -89,6 +90,22 @@ function isGatedCall(exec: ToolExecution): boolean {
   return exec.agent !== undefined
 }
 
+/**
+ * The engine name one confirmation prompt shows: the provider's display name, or its id when it
+ * declares none, plus its declared cost when it declares one.
+ * @param ctx - context whose `web` seam selects the provider.
+ * @param llmProvider - the provider route id of the model request the search serves, when known.
+ * @returns undefined when the seam cannot select a provider; the prompt then names no engine.
+ */
+function engineLabel(ctx: Context, llmProvider: string | undefined): {
+  readonly name: string
+  readonly cost: WebSearchCost | undefined
+} | undefined {
+  const info = ctx.web.searchProviderInfo(llmProvider)
+  if (info === undefined) return undefined
+  return { name: info.title ?? info.id, cost: info.cost }
+}
+
 /** Configured count, timeout, and character caps must be positive integers. */
 function assertPositiveInteger(name: string, value: number): void {
   if (!Number.isInteger(value) || value < 1) {
@@ -140,12 +157,21 @@ export function apply(ctx: Context, config: Config): void {
         ? typeof args.url === 'string' ? args.url : ''
         : Array.isArray(args.queries) ? (args.queries as readonly unknown[]).join('; ') : ''
       const detail = target === '' ? '' : ` (${target})`
+      // A search names the engine that will answer and whether it is free or charged, so the
+      // user can weigh the call before approving it. A fetch has one engine: its provider.
+      const engine = exec.name === 'web_search'
+        ? engineLabel(ctx, exec.agent?.session.requestContext()?.provider)
+        : undefined
       return {
         kind: 'ask',
-        reason: `web tool "${exec.name}" calls an external API${detail}; approval required before dispatch`,
+        reason: `web tool "${exec.name}" calls an external API${detail}${engine === undefined ? '' : ` through ${engine.name}`}; approval required before dispatch`,
         displayReason: {
-          en: `Allow ${exec.name} to call the external API${detail}? This may incur token costs.`,
-          zh: `允许 ${exec.name} 调用外部 API${detail} 吗？可能产生 token 费用。`,
+          en: engine === undefined
+            ? `Allow ${exec.name} to call the external API${detail}? This may incur token costs.`
+            : `Allow ${exec.name} to search through ${engine.name}${engine.cost === undefined ? '' : engine.cost === 'free' ? ' (free)' : ' (charged)'}?${detail} This may incur token costs.`,
+          zh: engine === undefined
+            ? `允许 ${exec.name} 调用外部 API${detail} 吗？可能产生 token 费用。`
+            : `允许 ${exec.name} 通过${engine.name}${engine.cost === undefined ? '' : engine.cost === 'free' ? '（免费搜索引擎）' : '（收费搜索引擎）'}进行搜索吗？${detail}可能产生 token 费用。`,
         },
       }
     })

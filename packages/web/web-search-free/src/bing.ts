@@ -33,6 +33,8 @@ export function parseBingHtml(html: string): WebSearchSource[] {
 export class BingProvider implements WebSearchProvider {
   readonly id = 'bing'
   readonly title = 'Bing'
+  /** Bing's HTML endpoint needs no account and charges nothing per search. */
+  readonly cost: NonNullable<WebSearchProvider['cost']> = 'free'
   readonly description: NonNullable<WebSearchProvider['description']> = {
     en: 'Free search through Bing. No API key is required.',
     zh: '通过 Bing 免费搜索网页，无需 API 密钥。',
