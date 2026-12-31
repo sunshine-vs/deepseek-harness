@@ -77,6 +77,36 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly sessionId: SessionId
       readonly beforeSessionId?: SessionId
     }
+    /**
+     * The Session is a subagent whose creator still exists, so deleting it
+     * alone would leave an orphan; delete the creator instead.
+     */
+    'workspace/session-delete-origin': { readonly sessionId: SessionId }
+    /** The Session's persistence backend does not support deletion. */
+    'workspace/session-delete-unsupported': { readonly sessionId: SessionId }
+    /**
+     * A member of the deletion set did not release in time, so the deletion
+     * was refused before any state changed; `sessionIds` names the members.
+     */
+    'workspace/session-release-timeout': {
+      readonly sessionId: SessionId
+      readonly sessionIds: readonly SessionId[]
+      readonly timeoutMs: number
+    }
+    /**
+     * The deletion stopped partway: some members survived. `remainingSessionIds`
+     * names the survivors, which keep their registry state.
+     */
+    'workspace/session-delete-failed': {
+      readonly sessionId: SessionId
+      readonly remainingSessionIds: readonly SessionId[]
+    }
+    /**
+     * A live writer — this process's resident Agent or another Host — holds
+     * the Session's write handle, so the deletion reservation was refused.
+     * Mirrors the session-controller declaration of the same code.
+     */
+    'session/writer-held': { readonly sessionId: SessionId }
     /** No saved environment has that identity. */
     'workspace/environment-not-found': { readonly environmentId: EnvironmentId }
     /** The resource list is empty, repeats a directory, or names a new entry that is not an existing directory. */
@@ -215,6 +245,16 @@ export interface WorkspaceUnpinSessionRequest {
 /** Complete pinned Session set after a mutation, most recently pinned first. */
 export interface WorkspacePinValue {
   readonly pinnedSessionIds: readonly SessionId[]
+}
+
+/** Session requested for permanent deletion from Workspace grouping surfaces. */
+export interface WorkspaceDeleteSessionRequest {
+  readonly sessionId: SessionId
+}
+
+/** Sessions permanently deleted by one mutation (root plus descendants). */
+export interface WorkspaceDeleteSessionValue {
+  readonly deletedSessionIds: readonly SessionId[]
 }
 
 /** Complete reconnect baseline for Workspace browser state. */

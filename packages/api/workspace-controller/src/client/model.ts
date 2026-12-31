@@ -18,6 +18,8 @@ import type {
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
+  WorkspaceDeleteSessionRequest,
+  WorkspaceDeleteSessionValue,
   WorkspaceDeleteValue,
   WorkspaceInsertSessionBeforeRequest,
   WorkspaceOrderValue,
@@ -330,6 +332,30 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     const result = await this.remote.unpinSession({ sessionId })
     if (result.ok && requestSeq === this.pinRequestSeq) {
       this.installPinned(result.value.pinnedSessionIds)
+    }
+    return result
+  }
+
+  /**
+   * Delete one Session permanently and remove it plus its descendants from the
+   * local projection: every Workspace account, the archive set, and the pin
+   * set. A later baseline or pushed set supersedes the local echo.
+   * @param sessionId - Session to delete.
+   * @returns generated Remote result.
+   */
+  async deleteSession(
+    sessionId: WorkspaceDeleteSessionRequest['sessionId'],
+  ): Promise<RemoteResult<WorkspaceDeleteSessionValue>> {
+    const result = await this.remote.deleteSession({ sessionId })
+    if (result.ok) {
+      const gone = new Set(result.value.deletedSessionIds)
+      this.installViews(this.items
+        .map(item => ({
+          ...item,
+          sessionIds: item.sessionIds.filter(id => !gone.has(id)),
+        })))
+      this.installArchived(this.archivedSessionIds.filter(id => !gone.has(id)))
+      this.installPinned(this.pinnedSessionIds.filter(id => !gone.has(id)))
     }
     return result
   }

@@ -10,6 +10,7 @@ import type TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
+import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import SessionController from '../src/index.ts'
@@ -93,6 +94,46 @@ describe('SessionController facade', () => {
     await stateFrames.return?.(undefined)
     await expect(controller.wait({ sessionId, afterSeq: -1, maxMessages: 10, timeoutMs: 50 }, signal))
       .resolves.toMatchObject({ reason: 'idle' })
+  })
+
+  it('releases resident Agent handles when the Workspace registry stops a Session', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await mountAgentLoopTestDependencies(ctx)
+    await mountAgentLoopTestHarness(ctx)
+    const gateway: Partial<TypertGatewayService> = { getPendingRemoteEvents: () => [] }
+    ctx.provide('typertGateway', gateway as TypertGatewayService)
+    const controller = await createSessionTestController(ctx, defaults)
+    const agents = (controller as unknown as { agents: ApiSessionAgentController }).agents
+    const sessionId = brandString<SessionId>('stop-release')
+    const meta: SessionHeader = {
+      version: SESSION_FORMAT_VERSION,
+      id: sessionId,
+      createdAt: 1,
+      cwd: '/workspace',
+      isSeeded: false,
+    }
+    const resumed = {
+      id: sessionId,
+      session: { id: sessionId, header: meta, events: [] },
+      status: 'idle',
+      ctx,
+    } as unknown as Agent
+    const dispose = vi.fn(() => Promise.resolve())
+    vi.spyOn(ctx.agents, 'resume').mockResolvedValue({ agent: resumed, dispose })
+    const observation = {
+      source: 'prepared',
+      header: meta,
+      events: [],
+      cursor: -1,
+      projections: { asOfSeq: -1, values: {} },
+      retain: vi.fn(),
+      [Symbol.dispose]: vi.fn(),
+    } as unknown as SessionObservation
+    await agents.resolveObservedAgent(observation)
+    ctx.emit('workspace/session-stop', { sessionIds: [sessionId] })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(dispose).toHaveBeenCalledOnce()
   })
 
   it('owns Host service methods and publishes Agent lifecycle projections', async () => {

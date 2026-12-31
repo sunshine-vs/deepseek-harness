@@ -121,6 +121,14 @@ export interface UiWorkspace {
    */
   unpinSession(sessionId: SessionId): Promise<void>
   /**
+   * Delete a Session permanently together with its subagent and
+   * side-conversation descendants. Clears the current selection when the
+   * deleted root is the current selection.
+   * @param sessionId - Session to delete.
+   * @returns the Sessions this call deleted, root first.
+   */
+  deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
+  /**
    * Archive every unarchived Session of one Workspace and clear the current
    * selection when it is among them. Archives nothing while any of them runs.
    * @param workspaceId - Workspace whose Sessions are archived.
@@ -486,6 +494,14 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
   async unpinSession(sessionId: SessionId): Promise<void> {
     await this.workspaces.unpinSession(sessionId)
+  }
+
+  async deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
+    const deleted = await this.workspaces.deleteSession(sessionId)
+    if (this.mainReference?.sessionId === sessionId || deleted.includes(this.mainReference?.sessionId ?? sessionId)) {
+      this.clearMain()
+    }
+    return deleted
   }
 
   async pickDirectory(): Promise<string | null> {

@@ -122,6 +122,26 @@ describe('ApiSession Agent lookup and recovery', () => {
     })
   })
 
+  it('holds the resumed Agent handle and disposes it on demand', async () => {
+    const { ctx, agents } = await harness()
+    const meta = header('held-handle')
+    const resumed = unpublishedAgent(ctx, meta)
+    const dispose = vi.fn(() => Promise.resolve())
+    vi.spyOn(ctx.agents, 'resume').mockResolvedValue({ agent: resumed, dispose })
+
+    await expect(agents.resolveObservedAgent(observationOf(meta))).resolves.toEqual({ agent: resumed })
+    await agents.disposeAgent(meta.id)
+    expect(dispose).toHaveBeenCalledOnce()
+    // The handle was released, so a second dispose is a no-op.
+    await agents.disposeAgent(meta.id)
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
+  it('resolves without error when no resident Agent was started for a Session', async () => {
+    const { agents } = await harness()
+    await expect(agents.disposeAgent(brandString<SessionId>('never-started'))).resolves.toBeUndefined()
+  })
+
   it('projects live Agent contexts and maps missing cold identities through Typert lookup failures', async () => {
     const { ctx } = await harness()
     const live = await agent(ctx, header('live'))

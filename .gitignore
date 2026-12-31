@@ -27,6 +27,7 @@ tmp/
 .claude/launch.json
 .claude/settings.json
 .vscode/
+.vs/
 .DS_Store
 .idea
 mise.toml

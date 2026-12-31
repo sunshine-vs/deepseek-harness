@@ -229,6 +229,15 @@ describe('WorkspaceController commands', () => {
       .rejects.toBe(unpinFailure)
   })
 
+  it('names a Session whose live write handle refuses the deletion reservation', async () => {
+    const { controller, ctx } = await harness()
+    const held = new Error('session "held-session" is already owned by a live writer')
+    held.name = 'SessionAlreadyOwnedError'
+    vi.spyOn(ctx.workspaceRegistry, 'deleteSession').mockRejectedValueOnce(held)
+    await expect(controller.deleteSession({ sessionId: brandString<SessionId>('held-session') }))
+      .rejects.toMatchObject({ code: 'session/writer-held' })
+  })
+
   it('resolves queued Workspace identities when their operation starts', async () => {
     const { controller, ctx, root } = await harness()
     const target = await controller.create({ path: stageDir(root, 'target') })

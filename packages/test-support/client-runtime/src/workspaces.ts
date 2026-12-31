@@ -167,6 +167,18 @@ export class TestWorkspaces implements IWorkspaces {
   }
 
   /**
+   * Delete a Session permanently (recorded; default echoes the id back).
+   * @param sessionId - target session.
+   * @returns the deleted session ids.
+   */
+  async deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
+    this.calls.push({ method: 'deleteSession', args: [sessionId] })
+    const stub = this.stubs.get('deleteSession')
+    if (stub !== undefined) return await (stub(sessionId) as Promise<readonly SessionId[]>)
+    return [sessionId]
+  }
+
+  /**
    * Move a Workspace in display order (recorded; default no-op).
    * @param workspaceId - Workspace to move.
    * @param beforeWorkspaceId - Anchor; omitted appends.

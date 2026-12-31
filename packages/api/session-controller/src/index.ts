@@ -172,6 +172,35 @@ export class SessionController extends TypertRemoteService {
     ctx.on('session/disposed', (session) => {
       ctx.emit('api-session/removed', session.id)
     })
+    // A cold Session — persisted but never live in this process — is disposed
+    // by nothing, so the listener above never fires for it: the Workspace
+    // registry's deletion announcement is the only signal that its list row
+    // must go. Re-announcing a Session already disposed above is a client-side
+    // no-op: the removal mutation and the projection drop are idempotent.
+    ctx.on('workspace/session-deleted', ({ sessionIds }) => {
+      for (const sessionId of sessionIds) ctx.emit('api-session/removed', sessionId)
+    })
+    // The Workspace registry asks every `workspace/session-stop` listener to
+    // release a deletion set's live holders before it reserves the Sessions.
+    // A Web conversation's resident Agent holds its Session write handle open
+    // for the whole process lifetime, and this controller is the only holder
+    // of its handle, so it answers the dispatch by tearing the Agent down:
+    // teardown drains pending writes, closes the handle, and unregisters the
+    // Agent. Disposal is memoized, so the archive-stop dispatch and a later
+    // deletion of the same Session are both safe.
+    ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+      const failures: unknown[] = []
+      for (const sessionId of sessionIds) {
+        try {
+          await this.agents.disposeAgent(sessionId)
+        } catch (error: unknown) {
+          failures.push(error)
+        }
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(failures, 'resident session Agent disposal failed')
+      }
+    })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {
         ctx.emit('api-session/added', this.listState.summaryFor(agent.session))

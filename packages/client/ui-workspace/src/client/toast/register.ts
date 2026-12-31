@@ -77,6 +77,23 @@ export function registerToasts(
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'unpinFailed'>>)
     yield ctx.slots.register({
+      name: 'workspace.toast', key: 'sessionDeleted', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'sessionDeleted'> => ({
+        display: (notice, t) => ({
+          text: t(notice.count === 1 ? 'toast.sessionDeleted.one' : 'toast.sessionDeleted.other', { n: notice.count }),
+          tone: 'success', holdMs: 6000,
+        }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'sessionDeleted'>>)
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'sessionDeleteFailed', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'sessionDeleteFailed'> => ({
+        display: (notice, t) => ({
+          text: t(`toast.sessionDeleteFailed.${notice.reason}`), tone: 'warning', holdMs: 6000,
+        }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'sessionDeleteFailed'>>)
+    yield ctx.slots.register({
       name: 'workspace.toast', key: 'archivedNotOpenable', locale: 'workspace',
       inject: (): ToastDisplayInjected<'archivedNotOpenable'> => ({
         display: (_notice, t) => ({ text: t('toast.archivedNotOpenable'), tone: 'warning' }),

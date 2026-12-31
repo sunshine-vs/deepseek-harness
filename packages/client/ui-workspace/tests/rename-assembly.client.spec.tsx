@@ -124,18 +124,23 @@ describe('session rename through the assembled browser', () => {
     fireEvent.click(trigger)
     await view.findByRole('menuitem', { name: '置顶会话' })
     expect(view.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
-      '置顶会话', '重命名', '标为未读', '分叉会话', '复制 Session ID', 'Export action', 'Last action', '归档会话',
+      '置顶会话', '重命名', '标为未读', '分叉会话', '复制 Session ID', 'Export action', 'Last action', '归档会话', '删除会话',
     ])
-    expect(view.getAllByRole('separator')).toHaveLength(3)
+    expect(view.getAllByRole('separator')).toHaveLength(4)
     const last = view.getByRole('menuitem', { name: 'Last action' })
     const exportRow = view.getByRole('menuitem', { name: 'Export action' })
     trigger.focus()
     fireEvent.keyDown(trigger, { key: 'End' })
+    // The delete action renders last (after the archive's after-content seat),
+    // so End lands there and the walk-back passes it before the archive.
+    const del = view.getByRole('menuitem', { name: '删除会话' })
+    expect(document.activeElement).toBe(del)
+    fireEvent.keyDown(del, { key: 'ArrowUp' })
     const archive = view.getByRole('menuitem', { name: '归档会话' })
     expect(document.activeElement).toBe(archive)
     fireEvent.keyDown(archive, { key: 'ArrowUp' })
     expect(document.activeElement).toBe(last)
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
+    fireEvent.keyDown(last, { key: 'ArrowUp' })
     expect(document.activeElement).toBe(exportRow)
     fireEvent.click(exportRow)
     expect(selected).toHaveBeenCalledWith('export', SID, 'Persisted title')

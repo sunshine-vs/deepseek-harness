@@ -18,6 +18,8 @@ import type {
 } from '@deepseek-ai/dsh-session'
 import type { ReadonlySessionData, SessionStoredStateRows } from '@deepseek-ai/dsh-session-data'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
+// Side-effect type import: the `workspace/session-deleted` event declaration.
+import type {} from '@deepseek-ai/dsh-workspace'
 import { projectionCacheDomainSpec } from './spec.ts'
 import type { CheckpointIdentity, CheckpointRecord } from './spec.ts'
 
@@ -103,7 +105,8 @@ interface DirtyState {
  * (count/interval triggers from {@link Config}) plus three mandatory points —
  * session creation, `turn/end`, and session disposal (the live-to-cold
  * moment) — and serves the stored rows of a session id to the `sessionData`
- * provider. Every durable write is fail-soft:
+ * provider. It also removes a record when the Workspace registry announces a
+ * permanent deletion whose members are gone. Every durable write is fail-soft:
  * failures log a warning and the cache self-heals on the next write.
  */
 export class SessionProjectionCache extends Service {
@@ -124,6 +127,7 @@ export class SessionProjectionCache extends Service {
     this.ctx.effect(() => () => domain.close(), 'sessionProjectionCache.domainClose')
     this.table = domain.table('sessions')
     this.installWritePath()
+    this.installDeletionPath()
   }
 
   /**
@@ -274,6 +278,35 @@ export class SessionProjectionCache extends Service {
       }
       this.dirty.clear()
     }, 'sessionProjectionCache.timers')
+  }
+
+  /**
+   * The deletion path: the Workspace registry announces the members of one
+   * permanent deletion that are gone — neither live nor stored — and their
+   * records name Sessions that can never return, so the record and its
+   * document go with them. A Session disposed during the deletion already
+   * flushed at the detach point, and that queued write precedes this delete
+   * on the domain's write chain, so the delete always wins.
+   */
+  private installDeletionPath(): void {
+    this.ctx.on('workspace/session-deleted', ({ sessionIds }) => {
+      void this.forgetDeleted(sessionIds)
+    })
+  }
+
+  /**
+   * One fail-soft durable removal of the announced Sessions' records. A
+   * failure leaves a stale record, which no read ever serves — the Session it
+   * names is gone from persistence and from the registry — so the next listing
+   * refolds from nothing.
+   * @param sessionIds - the Sessions the registry confirmed gone.
+   */
+  private async forgetDeleted(sessionIds: readonly SessionId[]): Promise<void> {
+    try {
+      await this.requireTable().deleteMany(sessionIds)
+    } catch (error) {
+      this.ctx.logger.warn(`session projection cache: deletion cleanup for ${sessionIds.length} session(s) failed (stale records stay): ${String(error)}`)
+    }
   }
 
   /**

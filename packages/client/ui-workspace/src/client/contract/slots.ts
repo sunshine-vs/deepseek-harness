@@ -417,6 +417,10 @@ export type RowToast =
   | { kind: 'defaultWorkspaceFailed' }
   | { kind: 'forkRequiresOpen'; sessionId: SessionId }
   | { kind: 'shortcutForkFailed'; reason: 'unavailable' | 'failed' }
+  /** Session deletion succeeded; `count` is how many Sessions (root + descendants) were removed. */
+  | { kind: 'sessionDeleted'; count: number }
+  /** Session deletion failed for a named reason. */
+  | { kind: 'sessionDeleteFailed'; reason: 'origin' | 'unsupported' | 'timeout' | 'writerHeld' | 'failed' }
   /**
    * An explicit New Session request that failed. `message` is untranslated:
    * a Host refusal as `code: message` — the stable code stays in the copy so
@@ -507,6 +511,35 @@ export interface ForkSessionInjected {
   forkSession: (sessionId: SessionId) => void
 }
 
+/** Delete action share: the row raises the request; the confirmation dialog answers it. */
+export interface DeleteSessionInjected {
+  /** Ask for the delete confirmation dialog, seeded with the row's display title. */
+  requestSessionDelete: (sessionId: SessionId, displayTitle: string) => void
+}
+
+/** A Session delete the delete action asked for; the dialog entry opens on it. */
+export interface SessionDeleteTarget {
+  /** Session to delete. */
+  sessionId: SessionId
+  /** Title the dialog names in its confirmation text. */
+  displayTitle: string
+}
+
+/** Delete confirmation dialog share: the pending request, its settlement, and the delete hop. */
+export interface SessionDeleteDialogInjected {
+  hooks: {
+    /** The delete asked for, until the dialog consumes or cancels it. */
+    deleteRequest: HostObservable<SessionDeleteTarget | null>
+  }
+  /** Consume or cancel the pending confirmation. */
+  settleSessionDelete: () => void
+  /**
+   * Delete the Session after confirmation; resolves with the deleted id
+   * list (root first) and raises the deleted notice, or reports the failure.
+   */
+  confirmSessionDelete: (sessionId: SessionId) => Promise<void>
+}
+
 /** Rename action share: the row only raises the request; the dialog entry answers it. */
 export interface RenameSessionInjected {
   /** Ask for the rename dialog, seeded with the row's current title. */
@@ -572,6 +605,13 @@ export type SessionArchiveConfirmProps =
   & PropsLocale<'workspace'>
   & Omit<SessionArchiveConfirmInjected, 'hooks'>
   & PropsHooks<SessionArchiveConfirmInjected['hooks']>
+
+/** Props of the delete-confirmation dialog entry in `shell.overlay`. */
+export type SessionDeleteDialogProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsLocale<'workspace'>
+  & Omit<SessionDeleteDialogInjected, 'hooks'>
+  & PropsHooks<SessionDeleteDialogInjected['hooks']>
 
 /** Props of the existing overlay's keyed notice dispatcher. */
 export type RowToastProps =

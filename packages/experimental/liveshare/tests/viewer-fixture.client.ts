@@ -523,6 +523,8 @@ interface WorkspaceRenameRequest { readonly workspaceId: WorkspaceId; readonly t
 interface WorkspaceValue { readonly workspace: WorkspaceView }
 interface WorkspaceDeleteRequest { readonly workspaceId: WorkspaceId }
 interface WorkspaceDeleteValue { readonly deleted: true }
+interface WorkspaceDeleteSessionRequest { readonly sessionId: SessionId }
+interface WorkspaceDeleteSessionValue { readonly deletedSessionIds: readonly SessionId[] }
 interface WorkspaceInsertBeforeRequest {
   readonly workspaceId: WorkspaceId
   readonly beforeWorkspaceId?: WorkspaceId
@@ -558,6 +560,7 @@ interface FixtureWorkspaceApi {
   create(request: WorkspaceCreateRequest): Promise<ConnectionRpcResult<WorkspaceCreateValue>>
   rename(request: WorkspaceRenameRequest): Promise<ConnectionRpcResult<WorkspaceValue>>
   delete(request: WorkspaceDeleteRequest): Promise<ConnectionRpcResult<WorkspaceDeleteValue>>
+  deleteSession(request: WorkspaceDeleteSessionRequest): Promise<ConnectionRpcResult<WorkspaceDeleteSessionValue>>
   insertBefore(request: WorkspaceInsertBeforeRequest): Promise<ConnectionRpcResult<WorkspaceOrderValue>>
   insertSessionBefore(request: WorkspaceInsertSessionBeforeRequest): Promise<ConnectionRpcResult<WorkspaceValue>>
   archiveSession(request: WorkspaceArchiveSessionRequest): Promise<ConnectionRpcResult<WorkspaceArchiveValue>>
@@ -3923,6 +3926,17 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
       emitWorkspace({ type: 'remove', workspaceId: request.workspaceId })
       return sessionOk({ deleted: true })
     },
+    deleteSession: (request) => {
+      for (const workspace of workspaces) {
+        const idx = workspace.sessionIds.indexOf(request.sessionId)
+        if (idx !== -1) {
+          workspace.sessionIds.splice(idx, 1)
+          emitWorkspace({ type: 'upsert', workspace: workspaceSnapshot(workspace) })
+          break
+        }
+      }
+      return sessionOk({ deletedSessionIds: [request.sessionId] })
+    },
     insertBefore: (request) => {
       const source = workspaces.findIndex(workspace => workspace.workspaceId === request.workspaceId)
       const anchor = request.beforeWorkspaceId === undefined
@@ -4173,6 +4187,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         case 'workspace/create': return workspaceApi.create(request as WorkspaceCreateRequest)
         case 'workspace/rename': return workspaceApi.rename(request as WorkspaceRenameRequest)
         case 'workspace/delete': return workspaceApi.delete(request as WorkspaceDeleteRequest)
+        case 'workspace/deleteSession': return workspaceApi.deleteSession(request as WorkspaceDeleteSessionRequest)
         case 'workspace/insertBefore': return workspaceApi.insertBefore(request as WorkspaceInsertBeforeRequest)
         case 'workspace/insertSessionBefore': return workspaceApi.insertSessionBefore(
           request as WorkspaceInsertSessionBeforeRequest,

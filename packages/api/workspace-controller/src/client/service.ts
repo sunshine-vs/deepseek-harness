@@ -34,6 +34,20 @@ export class WorkspaceArchiveError extends Error {
 }
 
 /**
+ * Session deletion failed on the Host. `rpcError.code` distinguishes the
+ * deletion-specific refusals (origin, unsupported, release timeout, partial
+ * failure) from a missing Session and a carrier fault.
+ */
+export class WorkspaceSessionDeleteError extends Error {
+  override readonly name = 'WorkspaceSessionDeleteError'
+
+  /** @param rpcError - Host business or folded carrier failure. */
+  constructor(readonly rpcError: RemoteFailure) {
+    super(`workspace session delete failed: ${rpcError.code}: ${rpcError.message}`)
+  }
+}
+
+/**
  * A Workspace command the Host refused. `rpcError.code` is the Host's business
  * code or a folded carrier failure, so a surface can explain the refusal in its
  * own words instead of showing the message.
@@ -175,6 +189,16 @@ export interface IWorkspaces {
    */
   unpinSession(sessionId: SessionId): Promise<void>
   /**
+   * Delete a Session permanently together with its subagent and
+   * side-conversation descendants, removing their stored history and every
+   * registry reference. The Host stops the set's running work before any
+   * write; a member that does not release in time refuses the deletion.
+   * @param sessionId - Session to delete.
+   * @returns the Sessions this call deleted, root first.
+   * @throws {WorkspaceSessionDeleteError} when the Host refuses.
+   */
+  deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
+  /**
    * Move a Session within one Workspace account.
    * @param workspaceId - owning Workspace.
    * @param sessionId - Session to move.
@@ -273,6 +297,12 @@ export class WorkspaceController extends Service implements IWorkspaces {
   async unpinSession(sessionId: SessionId): Promise<void> {
     const result = await this.model.unpinSession(sessionId)
     if (!result.ok) throw commandError('session unpin', result.error)
+  }
+
+  async deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
+    const result = await this.model.deleteSession(sessionId)
+    if (!result.ok) throw new WorkspaceSessionDeleteError(result.error)
+    return result.value.deletedSessionIds
   }
 
   async insertSessionBefore(

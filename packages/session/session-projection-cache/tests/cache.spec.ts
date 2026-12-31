@@ -47,6 +47,8 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+// Side-effect type import: the `workspace/session-deleted` event declaration.
+import type {} from '@deepseek-ai/dsh-workspace'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
@@ -196,6 +198,18 @@ function whenWritten(ctx: Context, id: SessionId): Promise<void> {
     const dispose = ctx.on('domain/changed', (change) => {
       if (change.domain !== projectionCacheDomainSpec.name
         || change.table !== 'sessions' || change.key !== id || change.operation !== 'put') return
+      dispose()
+      resolve()
+    })
+  })
+}
+
+/** Resolve after this Session's record is durably removed from the cache table. */
+function whenDeleted(ctx: Context, id: SessionId): Promise<void> {
+  return new Promise((resolve) => {
+    const dispose = ctx.on('domain/changed', (change) => {
+      if (change.domain !== projectionCacheDomainSpec.name
+        || change.table !== 'sessions' || change.key !== id || change.operation !== 'deleted') return
       dispose()
       resolve()
     })
@@ -500,6 +514,68 @@ describe('SessionProjectionCache write policy', () => {
     endTurn(session)
     await written
     expect((await storedRows(root, session.id))?.['cache-test/marks']?.val).toEqual({ marks: ['y'] })
+  })
+})
+
+describe('SessionProjectionCache deletion cleanup', () => {
+  it('removes the record and its document when the registry announces a deletion', async () => {
+    const { ctx, root } = await harness()
+    // The interval cannot substitute for the announce; the detach write is
+    // the durable record the delete then removes, in the order the domain's
+    // write chain guarantees.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const id = brandString<SessionId>('deleted')
+    const created = whenWritten(ctx, id)
+    const { session, owner } = await ownedSession(ctx, id)
+    await created
+    mark(session, ['a'])
+    const detached = whenWritten(ctx, id)
+    await owner.dispose()
+    await detached
+    expect(await storedRows(root, id)).toBeDefined()
+    // The Workspace registry announces the gone members of a permanent
+    // deletion; the cache removes their records, document and all.
+    const deleted = whenDeleted(ctx, id)
+    await ctx.parallel('workspace/session-deleted', { sessionIds: [id] })
+    await deleted
+    expect(await storedRows(root, id)).toBeUndefined()
+  })
+
+  it('removes the record of a Session that was never live in this process', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
+    roots.push(root)
+    const id = brandString<SessionId>('cold-deleted')
+    await seedRecord(root, id, {
+      'cache-test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['cold'] } },
+    })
+    const { ctx } = await harness({ root })
+    // The domain loaded the stored document into its table when the cache
+    // opened; a deletion announced for this Session removes it.
+    expect(await storedRows(root, id)).toBeDefined()
+    const deleted = whenDeleted(ctx, id)
+    await ctx.parallel('workspace/session-deleted', { sessionIds: [id] })
+    await deleted
+    expect(await storedRows(root, id)).toBeUndefined()
+  })
+
+  it('leaves the records of Sessions the deletion did not announce', async () => {
+    const { ctx, root } = await harness()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const kept = brandString<SessionId>('kept')
+    const gone = brandString<SessionId>('gone')
+    const keptCreated = whenWritten(ctx, kept)
+    const goneCreated = whenWritten(ctx, gone)
+    const keptOwner = await ownedSession(ctx, kept)
+    const goneOwner = await ownedSession(ctx, gone)
+    await keptCreated
+    await goneCreated
+    const deleted = whenDeleted(ctx, gone)
+    await ctx.parallel('workspace/session-deleted', { sessionIds: [gone] })
+    await deleted
+    expect(await storedRows(root, gone)).toBeUndefined()
+    expect(await storedRows(root, kept)).toBeDefined()
+    await keptOwner.owner.dispose()
+    await goneOwner.owner.dispose()
   })
 })
 

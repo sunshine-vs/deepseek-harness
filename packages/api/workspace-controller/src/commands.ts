@@ -13,6 +13,10 @@ import {
   WorkspaceArchivedSessionPinError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
+  WorkspaceSessionDeleteFailedError,
+  WorkspaceSessionDeleteOriginError,
+  WorkspaceSessionDeleteUnsupportedError,
+  WorkspaceSessionReleaseTimeoutError,
   WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
 import { errorMessage } from '@deepseek-ai/dsh-error'
@@ -30,6 +34,8 @@ import type {
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
+  WorkspaceDeleteSessionRequest,
+  WorkspaceDeleteSessionValue,
   WorkspaceDeleteValue,
   WorkspaceInsertBeforeRequest,
   WorkspaceInsertSessionBeforeRequest,
@@ -302,6 +308,61 @@ export class WorkspaceCommands {
   async unpinSession(request: WorkspaceUnpinSessionRequest): Promise<WorkspacePinValue> {
     await this.ctx.workspaceRegistry.unpinSession(request.sessionId)
     return { pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds] }
+  }
+
+  /**
+   * Delete one Session permanently, together with its subagent and
+   * side-conversation descendants, removing their stored history and every
+   * registry reference. Deletions run one at a time, outside the queue of
+   * other registry writes. The Host stops the set's running work before any
+   * write; a member that does not release in time refuses the deletion.
+   * @param request - Session identity to delete.
+   * @returns the Sessions this call deleted, root first.
+   */
+  async deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceDeleteSessionValue> {
+    let deleted: readonly SessionId[]
+    try {
+      deleted = await this.ctx.workspaceRegistry.deleteSession(request.sessionId)
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownSessionError) {
+        throw new RemoteError('session/not-found', error.message, { sessionId: request.sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceSessionDeleteOriginError) {
+        throw new RemoteError(
+          'workspace/session-delete-origin', error.message, { sessionId: request.sessionId }, { cause: error },
+        )
+      }
+      if (error instanceof WorkspaceSessionDeleteUnsupportedError) {
+        throw new RemoteError(
+          'workspace/session-delete-unsupported', error.message, { sessionId: request.sessionId }, { cause: error },
+        )
+      }
+      if (error instanceof WorkspaceSessionReleaseTimeoutError) {
+        throw new RemoteError(
+          'workspace/session-release-timeout', error.message,
+          { sessionId: request.sessionId, sessionIds: error.sessionIds, timeoutMs: error.timeoutMs },
+          { cause: error },
+        )
+      }
+      if (error instanceof WorkspaceSessionDeleteFailedError) {
+        throw new RemoteError(
+          'workspace/session-delete-failed', error.message,
+          { sessionId: request.sessionId, remainingSessionIds: error.remainingSessionIds },
+          { cause: error },
+        )
+      }
+      // A live write handle — a resident writer in this process or another
+      // host — refuses the deletion reservation. Name it instead of folding
+      // it into the generic failure so the client can tell the user to close
+      // whatever is writing the Session.
+      if (error instanceof Error && error.name === 'SessionAlreadyOwnedError') {
+        throw new RemoteError(
+          'session/writer-held', error.message, { sessionId: request.sessionId }, { cause: error },
+        )
+      }
+      throw error
+    }
+    return { deletedSessionIds: [...deleted] }
   }
 
   private requireWorkspace(workspaceId: WorkspaceId): Workspace {
