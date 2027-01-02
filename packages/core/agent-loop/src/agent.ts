@@ -40,6 +40,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
+import { liftTrailingTextToolCalls } from './text-tool-calls.ts'
 
 /** Projected facts consumed by this driver; registration stays with the factory. */
 interface LoopProjections {
@@ -567,8 +568,11 @@ export class ReactLoopAgent implements Agent {
         const finish = live.finish
         if (finish.kind === 'error' || finish.kind === 'aborted') throw LlmError.fromFailure(finish.failure)
 
+        // Models without a native tool-call protocol may write invocations as
+        // literal trailing text (Qwen-style XML); lift them into structured
+        // blocks so the dispatch below owns them instead of completing with prose.
         const message = createAssistantMessage({
-          content: live.blocks(),
+          content: liftTrailingTextToolCalls(live.blocks()),
           source: {
             provider: request.provider,
             model: request.model,
